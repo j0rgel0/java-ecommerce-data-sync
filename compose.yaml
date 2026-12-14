@@ -1,0 +1,46 @@
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: orderflow
+      MYSQL_USER: orderflow
+      MYSQL_PASSWORD: ${DEMO_DB_PASSWORD:-local-demo-only}
+    command: ["--innodb-buffer-pool-size=64M", "--performance-schema=OFF", "--max-connections=35"]
+    volumes:
+      - sales:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -u$$MYSQL_USER $$MYSQL_DATABASE -e 'SELECT 1'"]
+      interval: 4s
+      timeout: 4s
+      retries: 50
+      start_period: 3m
+  marketplace:
+    image: php:8.4-cli-alpine
+    working_dir: /feed
+    user: "10001:10001"
+    command: ["php", "-S", "0.0.0.0:8091", "index.php"]
+    volumes:
+      - ./marketplace:/feed:ro
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      marketplace:
+        condition: service_started
+    environment:
+      DB_URL: jdbc:mysql://db:3306/orderflow?sslMode=PREFERRED&connectionTimeZone=UTC
+      DB_USER: orderflow
+      DB_PASSWORD: ${DEMO_DB_PASSWORD:-local-demo-only}
+      MARKETPLACE_URL: http://marketplace:8091
+    ports:
+      - "127.0.0.1:${APP_PORT:-18089}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "4", "-O", "/dev/null", "http://127.0.0.1:8080/api/sellers/READY/report"]
+      start_period: 45s
+      interval: 10s
+      timeout: 5s
+      retries: 12
+volumes:
+  sales:

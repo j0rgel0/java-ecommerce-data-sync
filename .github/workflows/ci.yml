@@ -1,0 +1,38 @@
+name: Verify Orderflow
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run Java and React tests, build the image and start MySQL
+        run: docker compose up --build -d --wait --wait-timeout 400
+      - name: Verify PHP feed behavior
+        run: docker compose exec -T marketplace php test.php
+      - name: Check the running stack
+        run: node --test tests/stack.test.mjs
+      - name: Validate the optional EC2 template offline
+        env:
+          ORDERFLOW_IMAGE: orderflow:local
+          RDS_HOST: mysql.example.invalid
+          RDS_USER: demo
+          RDS_PASSWORD_FILE: /tmp/orderflow-dummy
+          MARKETPLACE_URL: https://feed.example.invalid
+        run: docker compose -f deploy/compose.ec2.yaml config --quiet
+      - name: Report application failures
+        if: failure()
+        run: docker compose logs --tail=60 app
+      - name: Remove the isolated CI stack
+        if: always()
+        run: docker compose down --volumes

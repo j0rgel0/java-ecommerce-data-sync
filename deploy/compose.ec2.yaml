@@ -1,0 +1,26 @@
+# Configuration exercise only. Use a private sandbox, an existing schema and synthetic orders.
+services:
+  app:
+    image: ${ORDERFLOW_IMAGE:?Supply an immutable image reference}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18089:8080"
+    environment:
+      DB_URL: "jdbc:mysql://${RDS_HOST:?Supply a private RDS endpoint}:3306/orderflow?sslMode=VERIFY_IDENTITY&connectionTimeZone=UTC"
+      DB_USER: ${RDS_USER:?Supply the application user}
+      MARKETPLACE_URL: ${MARKETPLACE_URL:?Supply a compatible private test feed}
+      SPRING_CONFIG_IMPORT: "configtree:/run/secrets/"
+      SPRING_BATCH_JDBC_INITIALIZE_SCHEMA: never
+      SPRING_FLYWAY_ENABLED: "false"
+    secrets:
+      - source: db_password
+        target: spring.datasource.password
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "4", "-O", "/dev/null", "http://127.0.0.1:8080/api/sellers/READY/report"]
+      interval: 15s
+      timeout: 5s
+      start_period: 45s
+      retries: 5
+secrets:
+  db_password:
+    file: ${RDS_PASSWORD_FILE:?Supply the absolute path of a password file outside the repository}
